@@ -1,15 +1,18 @@
 from typing import Dict, List, Optional
 
-from langchain_ollama import ChatOllama
+from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.messages import HumanMessage, AIMessage
 
+from backend.core.config import get_settings
 
-MODEL_NAME = "llama3.2:3b"
+settings = get_settings()
+MODEL_NAME = settings.groq_model
 
-model = ChatOllama(
+model = ChatGroq(
     model=MODEL_NAME,
-    client_kwargs={"timeout": 60},
+    api_key=settings.groq_api_key,
+    timeout=60,
 )
 
 prompt = ChatPromptTemplate.from_messages([
