@@ -71,6 +71,14 @@ class PDFProcessingTests(unittest.TestCase):
             for first, second in zip(chunks, chunks[1:])
         ))
 
+    def test_chunk_text_prefers_sentence_boundary_when_available(self):
+        text = "Alpha sentence. Beta sentence. Gamma sentence. Delta sentence."
+
+        chunks = chunk_text(text, chunk_size=32, overlap=5)
+
+        self.assertEqual(chunks[0], "Alpha sentence. Beta sentence.")
+        self.assertTrue(all(len(chunk) <= 32 for chunk in chunks))
+
     def test_scanned_pdf_without_selectable_text_has_clear_error(self):
         buffer = BytesIO()
         writer = PdfWriter()

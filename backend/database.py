@@ -1,18 +1,12 @@
-import os
 from backend.models import Base
-from dotenv import load_dotenv
+from backend.core.config import get_settings
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy import text
 
-load_dotenv()
-
-DATABASE_URL = os.getenv("DATABASE_URL")
-
-if not DATABASE_URL:
-    raise RuntimeError("DATABASE_URL is missing from your .env file")
+settings = get_settings()
 
 engine = create_async_engine(
-    DATABASE_URL,
+    settings.database_url.get_secret_value(),
     echo=False,
     pool_pre_ping=True,
 )

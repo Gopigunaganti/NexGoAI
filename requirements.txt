@@ -3,6 +3,7 @@ fastapi
 fastembed
 langchain-core
 langchain-groq
+langgraph
 pgvector
 pypdf
 python-multipart

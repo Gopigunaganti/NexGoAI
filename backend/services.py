@@ -1,23 +1,18 @@
-import os
 from typing import Dict, List, Optional, Tuple, Union
 
-from dotenv import load_dotenv
-from langchain_core.messages import HumanMessage, AIMessage
-from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_groq import ChatGroq
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_core.messages import HumanMessage, AIMessage
 
-load_dotenv()
+from backend.core.config import get_settings
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY")
-if not GROQ_API_KEY:
-    raise RuntimeError("GROQ_API_KEY is missing from your .env file")
-
-MODEL_NAME = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+settings = get_settings()
+MODEL_NAME = settings.groq_model
 MAX_PROMPT_CONTENT_CHARACTERS = 9000
 
 model = ChatGroq(
     model=MODEL_NAME,
-    api_key=GROQ_API_KEY,
+    api_key=settings.groq_api_key.get_secret_value(),
     timeout=60,
     temperature=0,
     max_tokens=1024,

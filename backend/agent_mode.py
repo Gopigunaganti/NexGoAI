@@ -9,7 +9,7 @@ import json
 import operator
 from datetime import datetime, timezone
 from uuid import uuid4
-from typing import Literal
+from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -36,7 +36,7 @@ class Step(BaseModel):
     instruction: str = Field(min_length=3, max_length=1200)
     tool: Literal["reason", "calculate", "utc_time"]
     status: Literal["pending", "running", "completed", "failed"] = "pending"
-    result: str | None = None
+    result: Optional[str] = None
 
 
 class AgentState(TypedDict):

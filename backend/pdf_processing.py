@@ -66,12 +66,22 @@ def chunk_text(
     while start < len(text):
         end = min(start + chunk_size, len(text))
         if end < len(text):
-            boundary = max(
-                text.rfind(" ", start + chunk_size // 2, end),
-                text.rfind("\n", start + chunk_size // 2, end),
+            boundary_start = start + chunk_size // 2
+            sentence_boundaries = list(
+                re.finditer(
+                    r"[.!?](?=\s)",
+                    text[boundary_start:end],
+                )
             )
-            if boundary > start:
-                end = boundary
+            if sentence_boundaries:
+                end = boundary_start + sentence_boundaries[-1].end()
+            else:
+                boundary = max(
+                    text.rfind(" ", boundary_start, end),
+                    text.rfind("\n", boundary_start, end),
+                )
+                if boundary > start:
+                    end = boundary
 
         chunk = text[start:end].strip()
         if chunk:

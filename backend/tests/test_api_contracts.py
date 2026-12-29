@@ -1,0 +1,139 @@
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+
+from backend.api.v1.endpoints import chat, conversations
+from backend.db_session import get_db
+from backend.main import app
+
+
+class APIContractTests(unittest.TestCase):
+    def setUp(self):
+        async def override_get_db():
+            yield object()
+
+        app.dependency_overrides[get_db] = override_get_db
+        self.client = TestClient(app)
+        self.client.__enter__()
+
+    def tearDown(self):
+        self.client.__exit__(None, None, None)
+        app.dependency_overrides.pop(get_db, None)
+
+    def test_existing_paths_and_methods_remain_available(self):
+        response = self.client.get("/openapi.json")
+        self.assertEqual(response.status_code, 200)
+
+        paths = response.json()["paths"]
+        expected = {
+            "/health": {"get"},
+            "/api/v1/chat": {"post"},
+            "/api/v1/chat/stream": {"post"},
+            "/api/v1/conversations": {"get", "delete"},
+            "/api/v1/conversations/{conversation_id}": {"get", "delete"},
+        }
+        actual = {
+            path: set(operations)
+            for path, operations in paths.items()
+            if path in expected
+        }
+        self.assertEqual(actual, expected)
+
+    def test_health_response_contract(self):
+        response = self.client.get("/health")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "healthy"})
+
+    def test_chat_request_and_response_contract(self):
+        with patch.object(
+            chat,
+            "generate_chat_reply",
+            new=AsyncMock(return_value="reply"),
+        ) as generate_chat_reply:
+            response = self.client.post(
+                "/api/v1/chat",
+                json={
+                    "message": "  hello  ",
+                    "conversation_id": "conversation-1",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            set(response.json()),
+            {"conversation_id", "message", "model"},
+        )
+        self.assertEqual(response.json()["conversation_id"], "conversation-1")
+        self.assertEqual(response.json()["message"], "reply")
+        generate_chat_reply.assert_awaited_once()
+        self.assertEqual(generate_chat_reply.await_args.args[1:], (
+            "conversation-1",
+            "hello",
+        ))
+
+    def test_streaming_event_contract(self):
+        async def fake_stream(*args):
+            yield "hello"
+            yield " world"
+
+        with (
+            patch.object(
+                chat,
+                "load_recent_history",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch.object(chat, "stream_chat_reply", side_effect=fake_stream),
+        ):
+            response = self.client.post(
+                "/api/v1/chat/stream",
+                json={"message": "hello", "conversation_id": "conversation-2"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+        self.assertIn('event: conversation_id\ndata: {"conversation_id": "conversation-2"}', response.text)
+        self.assertIn('event: token\ndata: {"text": "hello"}', response.text)
+        self.assertIn('event: token\ndata: {"text": " world"}', response.text)
+        self.assertIn('event: done\ndata: {"conversation_id": "conversation-2"', response.text)
+
+    def test_conversation_list_shape(self):
+        expected = [{
+            "conversation_id": "conversation-1",
+            "title": "A chat",
+            "messages": [{"role": "user", "content": "hello"}],
+        }]
+        with patch.object(
+            conversations,
+            "list_conversations",
+            new=AsyncMock(return_value=expected),
+        ):
+            response = self.client.get("/api/v1/conversations")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"conversations": expected})
+
+    def test_conversation_not_found_and_delete_contracts(self):
+        with patch.object(
+            conversations,
+            "get_conversation",
+            new=AsyncMock(return_value=None),
+        ):
+            response = self.client.get("/api/v1/conversations/missing")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {"detail": "Conversation not found."})
+
+        with patch.object(
+            conversations,
+            "delete_conversation",
+            new=AsyncMock(return_value=True),
+        ):
+            response = self.client.delete("/api/v1/conversations/conversation-1")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {"message": "Conversation deleted successfully."},
+        )
