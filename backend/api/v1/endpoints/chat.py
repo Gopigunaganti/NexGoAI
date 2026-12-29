@@ -31,6 +31,7 @@ async def chat(
             db,
             conversation_id,
             request.message,
+            document_ids=request.document_ids,
         )
         return ChatResponse(
             conversation_id=conversation_id,
@@ -68,11 +69,21 @@ async def chat_stream(
         }) + "\n\n"
 
         try:
-            async for chunk in stream_chat_reply(
-                conversation_id,
-                request.message,
-                history,
-            ):
+            if request.document_ids:
+                stream = stream_chat_reply(
+                    conversation_id,
+                    request.message,
+                    history,
+                    db=db,
+                    document_ids=request.document_ids,
+                )
+            else:
+                stream = stream_chat_reply(
+                    conversation_id,
+                    request.message,
+                    history,
+                )
+            async for chunk in stream:
                 yield "event: token\n"
                 yield "data: " + json.dumps({"text": chunk}) + "\n\n"
 

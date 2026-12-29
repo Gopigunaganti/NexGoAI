@@ -30,7 +30,7 @@ class APIContractTests(unittest.TestCase):
             "/health": {"get"},
             "/api/v1/chat": {"post"},
             "/api/v1/chat/stream": {"post"},
-            "/api/v1/conversations": {"get"},
+            "/api/v1/conversations": {"get", "delete"},
             "/api/v1/conversations/{conversation_id}": {"get", "delete"},
         }
         actual = {
