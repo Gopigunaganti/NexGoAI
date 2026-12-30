@@ -34,6 +34,9 @@ class APIContractTests(unittest.TestCase):
             "/api/v1/conversations/{conversation_id}": {"get", "delete"},
             "/api/v1/documents": {"get", "post"},
             "/api/v1/documents/{document_id}": {"delete"},
+            "/api/v1/agent/plans": {"post"},
+            "/api/v1/agent/plans/{plan_id}": {"get"},
+            "/api/v1/agent/plans/{plan_id}/steps/{step_index}/run": {"post"},
         }
         actual = {
             path: set(operations)
@@ -41,7 +44,7 @@ class APIContractTests(unittest.TestCase):
             if path in expected
         }
         self.assertEqual(actual, expected)
-        self.assertFalse(any(path.startswith("/api/v1/agent") for path in paths))
+
 
     def test_health_response_contract(self):
         response = self.client.get("/health")
