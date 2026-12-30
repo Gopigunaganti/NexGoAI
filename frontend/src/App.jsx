@@ -579,11 +579,7 @@ function ChatApp() {
         >
           <Plus size={18} /> New conversation <span>↗</span>
         </button>
-        <a
-          className="new-chat"
-          href="/agent"
-          style={{ textDecoration: "none", justifyContent: "center", marginBottom: 10 }}
-        >
+        <a className="new-chat agent-nav" href="/agent">
           <Sparkles size={18} /> Agent Mode <span>↗</span>
         </a>
         <label className="history-search">
