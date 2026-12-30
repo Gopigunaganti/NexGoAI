@@ -1078,3 +1078,9 @@ button {
 .sidebar .error { color: #f0b0a7; }
 .sidebar .success { color: #a2d0b0; }
 .sidebar .muted { color: #a7adc5; }
+
+.agent-nav {
+  justify-content: center;
+  margin-bottom: 10px;
+  text-decoration: none;
+}
