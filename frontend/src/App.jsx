@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./App.css";
 
 const API_URL = "http://127.0.0.1:8000/api/v1";
+const MAX_PDF_SIZE_BYTES = 10 * 1024 * 1024;
+const MAX_SELECTED_DOCUMENTS = 20;
 
 async function fetchConversations() {
   const response = await fetch(`${API_URL}/conversations`);
@@ -14,6 +16,26 @@ async function fetchConversations() {
   return data.conversations;
 }
 
+async function fetchDocuments() {
+  const response = await fetch(`${API_URL}/documents`);
+
+  if (!response.ok) {
+    throw new Error(`Backend returned HTTP ${response.status}`);
+  }
+
+  const data = await response.json();
+  return data.documents;
+}
+
+async function getResponseError(response, fallback) {
+  try {
+    const data = await response.json();
+    return data.detail || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function App() {
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState([]);
@@ -23,6 +45,13 @@ function App() {
   const [conversations, setConversations] = useState([]);
   const [isHistoryLoading, setIsHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState("");
+  const [documents, setDocuments] = useState([]);
+  const [documentsOpen, setDocumentsOpen] = useState(false);
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState([]);
+  const [isDocumentsLoading, setIsDocumentsLoading] = useState(true);
+  const [isDocumentUploading, setIsDocumentUploading] = useState(false);
+  const [documentError, setDocumentError] = useState("");
+  const documentInputRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,6 +76,35 @@ function App() {
     }
 
     loadConversations();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadDocuments() {
+      try {
+        const items = await fetchDocuments();
+        if (!cancelled) {
+          setDocuments(items);
+          setDocumentError("");
+        }
+      } catch (error) {
+        console.error("Could not load documents:", error);
+        if (!cancelled) {
+          setDocumentError("PDF documents could not be loaded.");
+        }
+      } finally {
+        if (!cancelled) {
+          setIsDocumentsLoading(false);
+        }
+      }
+    }
+
+    loadDocuments();
 
     return () => {
       cancelled = true;
@@ -92,6 +150,7 @@ function App() {
           "Chat"
       );
       setMessage("");
+      setSelectedDocumentIds([]);
     } catch (error) {
       console.error("Could not load conversation:", error);
       setHistoryError("This conversation could not be opened.");
@@ -128,6 +187,106 @@ function App() {
     }
   }
 
+  async function handleUploadDocument(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith(".pdf")) {
+      setDocumentError("Choose a PDF file.");
+      return;
+    }
+    if (file.size > MAX_PDF_SIZE_BYTES) {
+      setDocumentError("PDF files must be 10 MB or smaller.");
+      return;
+    }
+
+    setIsDocumentUploading(true);
+    setDocumentError("");
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const response = await fetch(`${API_URL}/documents`, {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!response.ok) {
+        throw new Error(
+          await getResponseError(response, "The PDF could not be indexed.")
+        );
+      }
+
+      const document = await response.json();
+      setDocuments((previous) => [
+        document,
+        ...previous.filter((item) => item.id !== document.id),
+      ]);
+      if (selectedDocumentIds.length < MAX_SELECTED_DOCUMENTS) {
+        setSelectedDocumentIds((previous) =>
+          previous.includes(document.id)
+            ? previous
+            : [...previous, document.id]
+        );
+      } else {
+        setDocumentError(
+          `PDF indexed, but not selected: choose no more than ${MAX_SELECTED_DOCUMENTS} PDFs per chat.`
+        );
+      }
+    } catch (error) {
+      console.error("Could not upload PDF:", error);
+      setDocumentError(error.message || "The PDF could not be indexed.");
+    } finally {
+      setIsDocumentUploading(false);
+    }
+  }
+
+  function handleDocumentSelection(id) {
+    if (
+      !selectedDocumentIds.includes(id) &&
+      selectedDocumentIds.length >= MAX_SELECTED_DOCUMENTS
+    ) {
+      setDocumentError(
+        `Choose no more than ${MAX_SELECTED_DOCUMENTS} PDFs per chat.`
+      );
+      return;
+    }
+
+    setSelectedDocumentIds((previous) =>
+      previous.includes(id)
+        ? previous.filter((selectedId) => selectedId !== id)
+        : [...previous, id]
+    );
+    setDocumentError("");
+  }
+
+  async function handleDeleteDocument(id, filename) {
+    if (!window.confirm(`Delete "${filename}" from your document library?`)) {
+      return;
+    }
+
+    setDocumentError("");
+    try {
+      const response = await fetch(`${API_URL}/documents/${id}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        throw new Error(
+          await getResponseError(response, "The PDF could not be deleted.")
+        );
+      }
+      setDocuments((previous) =>
+        previous.filter((document) => document.id !== id)
+      );
+      setSelectedDocumentIds((previous) =>
+        previous.filter((selectedId) => selectedId !== id)
+      );
+    } catch (error) {
+      console.error("Could not delete PDF:", error);
+      setDocumentError(error.message || "The PDF could not be deleted.");
+    }
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
 
@@ -153,6 +312,7 @@ function App() {
         body: JSON.stringify({
           message: text,
           conversation_id: conversationId,
+          document_ids: selectedDocumentIds,
         }),
       });
 
@@ -343,6 +503,85 @@ function App() {
           )}
         </div>
 
+        <section
+          className={`document-library${documentsOpen ? " mobile-open" : ""}`}
+          aria-label="PDF document library"
+        >
+          <div className="document-library-heading">
+            <p className="sidebar-label">DOCUMENTS</p>
+            <button
+              type="button"
+              className="upload-pdf-button"
+              onClick={() => documentInputRef.current?.click()}
+              disabled={isDocumentUploading || isLoading}
+            >
+              {isDocumentUploading ? "Indexing…" : "+ Add PDF"}
+            </button>
+            <button
+              type="button"
+              className="mobile-documents-close"
+              onClick={() => setDocumentsOpen(false)}
+              aria-label="Close document library"
+            >
+              ×
+            </button>
+            <input
+              ref={documentInputRef}
+              className="visually-hidden"
+              type="file"
+              accept=".pdf,application/pdf"
+              onChange={handleUploadDocument}
+              disabled={isDocumentUploading || isLoading}
+              aria-label="Upload PDF"
+            />
+          </div>
+          <p className="document-library-hint">
+            Select PDFs to use as chat context.
+          </p>
+          <div className="document-list" aria-live="polite">
+            {isDocumentsLoading ? (
+              <p className="empty-history">Loading PDFs…</p>
+            ) : documents.length ? (
+              documents.map((document) => (
+                <div className="document-item" key={document.id}>
+                  <label title={document.filename}>
+                    <input
+                      type="checkbox"
+                      checked={selectedDocumentIds.includes(document.id)}
+                      onChange={() => handleDocumentSelection(document.id)}
+                      disabled={
+                        isLoading ||
+                        (!selectedDocumentIds.includes(document.id) &&
+                          selectedDocumentIds.length >= MAX_SELECTED_DOCUMENTS)
+                      }
+                    />
+                    <span>{document.filename}</span>
+                  </label>
+                  <button
+                    type="button"
+                    className="delete-document"
+                    onClick={() =>
+                      handleDeleteDocument(document.id, document.filename)
+                    }
+                    disabled={isLoading || isDocumentUploading}
+                    title={`Delete ${document.filename}`}
+                    aria-label={`Delete ${document.filename}`}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))
+            ) : (
+              <p className="empty-history">No PDFs uploaded yet.</p>
+            )}
+          </div>
+          {documentError && (
+            <p className="document-error" role="alert">
+              {documentError}
+            </p>
+          )}
+        </section>
+
         <div className="sidebar-footer">
           <div className="avatar">G</div>
           <div>
@@ -412,6 +651,26 @@ function App() {
             className="composer"
             onSubmit={handleSubmit}
           >
+            {selectedDocumentIds.length > 0 && (
+              <div className="selected-documents" aria-label="Selected PDFs">
+                {documents
+                  .filter((document) =>
+                    selectedDocumentIds.includes(document.id)
+                  )
+                  .map((document) => (
+                    <button
+                      type="button"
+                      className="selected-document"
+                      key={document.id}
+                      onClick={() => handleDocumentSelection(document.id)}
+                      disabled={isLoading}
+                      title={`Remove ${document.filename} from this chat`}
+                    >
+                      {document.filename} <span aria-hidden="true">×</span>
+                    </button>
+                  ))}
+              </div>
+            )}
             <textarea
               value={message}
               onChange={(event) => setMessage(event.target.value)}
@@ -427,6 +686,14 @@ function App() {
 
             <div className="composer-bottom">
               <span>↵ Enter to send · Shift + Enter for a new line</span>
+              <button
+                type="button"
+                className="mobile-documents-toggle"
+                onClick={() => setDocumentsOpen((open) => !open)}
+                aria-expanded={documentsOpen}
+              >
+                PDFs ({selectedDocumentIds.length})
+              </button>
               <button
                   type="submit"
                   className="send-button"

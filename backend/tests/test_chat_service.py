@@ -53,6 +53,7 @@ class ChatServiceTests(unittest.IsolatedAsyncioTestCase):
         ):
             chunks = [
                 chunk async for chunk in stream_chat_reply(
+                    db,
                     "conversation-2",
                     "question",
                     [],

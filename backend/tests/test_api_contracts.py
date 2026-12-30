@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
-from backend.api.v1.endpoints import chat, conversations
+from backend.api.v1.endpoints import chat, conversations, documents
 from backend.db_session import get_db
 from backend.main import app
 
@@ -30,8 +30,10 @@ class APIContractTests(unittest.TestCase):
             "/health": {"get"},
             "/api/v1/chat": {"post"},
             "/api/v1/chat/stream": {"post"},
-            "/api/v1/conversations": {"get"},
+            "/api/v1/conversations": {"get", "delete"},
             "/api/v1/conversations/{conversation_id}": {"get", "delete"},
+            "/api/v1/documents": {"get", "post"},
+            "/api/v1/documents/{document_id}": {"delete"},
         }
         actual = {
             path: set(operations)
@@ -39,6 +41,7 @@ class APIContractTests(unittest.TestCase):
             if path in expected
         }
         self.assertEqual(actual, expected)
+        self.assertFalse(any(path.startswith("/api/v1/agent") for path in paths))
 
     def test_health_response_contract(self):
         response = self.client.get("/health")
@@ -71,6 +74,88 @@ class APIContractTests(unittest.TestCase):
         self.assertEqual(generate_chat_reply.await_args.args[1:], (
             "conversation-1",
             "hello",
+            [],
+        ))
+
+    def test_chat_accepts_document_ids(self):
+        with patch.object(
+            chat,
+            "generate_chat_reply",
+            new=AsyncMock(return_value="reply"),
+        ) as generate_chat_reply:
+            response = self.client.post(
+                "/api/v1/chat",
+                json={
+                    "message": "summarize this",
+                    "conversation_id": "conversation-1",
+                    "document_ids": ["document-1"],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(generate_chat_reply.await_args.args[1:], (
+            "conversation-1",
+            "summarize this",
+            ["document-1"],
+        ))
+
+    def test_document_library_contracts(self):
+        expected = [{
+            "id": "document-1",
+            "filename": "guide.pdf",
+            "chunk_count": 3,
+        }]
+        with patch.object(
+            documents,
+            "list_documents",
+            new=AsyncMock(return_value=expected),
+        ):
+            response = self.client.get("/api/v1/documents")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"documents": expected})
+
+        with patch.object(
+            documents,
+            "delete_document",
+            new=AsyncMock(return_value=True),
+        ):
+            response = self.client.delete("/api/v1/documents/document-1")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {"message": "Document deleted successfully."},
+        )
+
+    def test_document_upload_contract(self):
+        uploaded = {
+            "id": "document-1",
+            "filename": "guide.pdf",
+            "chunk_count": 3,
+        }
+        with patch.object(
+            documents,
+            "create_document",
+            new=AsyncMock(return_value=uploaded),
+        ) as create_document:
+            response = self.client.post(
+                "/api/v1/documents",
+                files={
+                    "file": (
+                        "guide.pdf",
+                        b"%PDF-1.7 placeholder",
+                        "application/pdf",
+                    )
+                },
+            )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json(), uploaded)
+        self.assertEqual(create_document.await_args.args[1:], (
+            "guide.pdf",
+            "application/pdf",
+            b"%PDF-1.7 placeholder",
         ))
 
     def test_streaming_event_contract(self):
@@ -137,3 +222,14 @@ class APIContractTests(unittest.TestCase):
             response.json(),
             {"message": "Conversation deleted successfully."},
         )
+
+    def test_clear_all_conversations_endpoint(self):
+        with patch.object(
+            conversations,
+            "clear_conversations",
+            new=AsyncMock(return_value=2),
+        ):
+            response = self.client.delete("/api/v1/conversations")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["deleted_count"], 2)

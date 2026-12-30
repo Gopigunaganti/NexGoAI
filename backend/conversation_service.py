@@ -40,3 +40,7 @@ async def delete_conversation(
         return False
     await conversations.delete_conversation(db, item)
     return True
+
+
+async def clear_conversations(db: AsyncSession) -> int:
+    return await conversations.delete_all_conversations(db)

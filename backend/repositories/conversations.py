@@ -44,6 +44,19 @@ async def delete_conversation(
     await db.commit()
 
 
+async def delete_all_conversations(db: AsyncSession) -> int:
+    try:
+        result = await db.execute(select(Conversation))
+        conversations = result.scalars().all()
+        for conversation in conversations:
+            await db.delete(conversation)
+        await db.commit()
+        return len(conversations)
+    except Exception:
+        await db.rollback()
+        raise
+
+
 async def save_exchange(
     conversation_id: str,
     user_message: str,

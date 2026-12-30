@@ -70,6 +70,10 @@ flowchart TD
    model is configured with a 1,024-token completion cap. Responses are saved
    with the user message.
 
+The document library is shared by the unauthenticated API. The frontend is
+intended for trusted local use; do not expose the backend publicly without
+adding authentication and per-user document ownership.
+
 ## Vector and retrieval behavior
 
 | Property | Current behavior |
