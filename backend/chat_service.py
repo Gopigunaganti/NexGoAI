@@ -5,7 +5,11 @@ from typing import Iterator, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.repositories import conversations
-from backend.retrieval import format_source_citations, retrieve_relevant_chunks
+from backend.retrieval import (
+    format_context,
+    format_source_citations,
+    retrieve_relevant_chunks,
+)
 from backend.services import generate_response, stream_response
 
 MAX_HISTORY_MESSAGES = 10
@@ -17,11 +21,7 @@ async def _document_context(
     document_ids: list[str],
 ) -> tuple[str, str]:
     chunks = await retrieve_relevant_chunks(db, message, document_ids)
-    context = "\n\n".join(
-        f"[{chunk.document.filename}, page {chunk.page_number}]\n{chunk.content}"
-        for chunk in chunks
-    )
-    return context, format_source_citations(chunks)
+    return format_context(chunks), format_source_citations(chunks)
 
 
 async def load_recent_history(

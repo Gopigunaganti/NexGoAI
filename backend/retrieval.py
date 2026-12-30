@@ -32,6 +32,15 @@ async def retrieve_relevant_chunks(
     return list(result.scalars().all())
 
 
+def format_context(chunks: Sequence[DocumentChunk]) -> str:
+    if not chunks:
+        return ""
+    return "\n\n".join(
+        f"[{chunk.document.filename}, p. {chunk.page_number}]\n{chunk.content}"
+        for chunk in chunks
+    )
+
+
 def format_source_citations(chunks: Sequence[DocumentChunk]) -> str:
     sources = []
     seen = set()
