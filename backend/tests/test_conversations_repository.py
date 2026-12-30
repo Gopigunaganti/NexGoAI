@@ -16,18 +16,13 @@ class FakeResult:
         return self.rows
 
 
-class FakeSessionContext:
+class FakeSession:
     def __init__(self):
         self.get = AsyncMock(return_value=None)
         self.add = Mock()
         self.add_all = Mock()
         self.commit = AsyncMock()
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, exc_type, exc_value, traceback):
-        return False
+        self.rollback = AsyncMock()
 
 
 class ConversationsRepositoryTests(unittest.IsolatedAsyncioTestCase):
@@ -50,16 +45,13 @@ class ConversationsRepositoryTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_save_exchange_creates_conversation_and_commits_messages(self):
-        session = FakeSessionContext()
-        with patch(
-            "backend.repositories.conversations.AsyncSessionLocal",
-            return_value=session,
-        ):
-            await conversations.save_exchange(
-                "conversation-2",
-                "a long enough title",
-                "answer",
-            )
+        session = FakeSession()
+        await conversations.save_exchange(
+            session,
+            "conversation-2",
+            "a long enough title",
+            "answer",
+        )
 
         created_conversation = session.add.call_args.args[0]
         self.assertIsInstance(created_conversation, Conversation)
@@ -70,3 +62,17 @@ class ConversationsRepositoryTests(unittest.IsolatedAsyncioTestCase):
             [("user", "a long enough title"), ("assistant", "answer")],
         )
         session.commit.assert_awaited_once()
+
+    async def test_save_exchange_rolls_back_when_commit_fails(self):
+        session = FakeSession()
+        session.commit.side_effect = RuntimeError("commit failed")
+
+        with self.assertRaisesRegex(RuntimeError, "commit failed"):
+            await conversations.save_exchange(
+                session,
+                "conversation-3",
+                "question",
+                "answer",
+            )
+
+        session.rollback.assert_awaited_once()

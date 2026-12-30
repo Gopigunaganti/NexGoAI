@@ -3,13 +3,13 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.conversation_service import (
+from backend.services.conversations import (
     clear_conversations,
     delete_conversation,
     get_conversation,
     list_conversations,
 )
-from backend.db_session import get_db
+from backend.db.session import get_db
 
 router = APIRouter(prefix="/api/v1")
 logger = logging.getLogger(__name__)

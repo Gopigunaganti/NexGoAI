@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from backend.embeddings import (
+from backend.ai.embeddings import (
     EMBEDDING_BATCH_SIZE,
     EMBEDDING_DIMENSIONS,
     embed_documents,
@@ -31,7 +31,7 @@ class EmbeddingTests(unittest.TestCase):
         model = FakeEmbeddingModel()
         texts = ["text"] * (EMBEDDING_BATCH_SIZE + 1)
 
-        with patch("backend.embeddings._get_embedding_model", return_value=model):
+        with patch("backend.ai.embeddings._get_embedding_model", return_value=model):
             vectors = embed_documents(texts)
 
         self.assertEqual(model.document_batch_sizes, [32, 1])
@@ -42,7 +42,7 @@ class EmbeddingTests(unittest.TestCase):
 
     def test_query_embedding_returns_one_768_dimension_vector(self):
         with patch(
-            "backend.embeddings._get_embedding_model",
+            "backend.ai.embeddings._get_embedding_model",
             return_value=FakeEmbeddingModel(),
         ):
             vector = embed_query("What does the PDF say?")

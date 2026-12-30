@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.embeddings import embed_documents
+from backend.ai.embeddings import embed_documents
 from backend.models import Document, DocumentChunk
 from backend.pdf_processing import (
     PDFProcessingError,

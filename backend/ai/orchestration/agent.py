@@ -1,42 +1,51 @@
-"""Human-approved Agent Mode: real LLM planning and constrained tool execution.
-
-No shell, filesystem writes, outbound HTTP, or autonomous side effects.
-Plans live in process memory; use a database before multi-worker deployment.
-"""
+"""LangGraph plan execution and constrained Agent Mode tools."""
 import ast
 import asyncio
 import json
 import operator
 from datetime import datetime, timezone
+from typing import Literal
 from uuid import uuid4
-from typing import Literal, Optional
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
-from langgraph.graph import StateGraph, START, END
+from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
-from backend.services import model
+from backend.ai.llm import model
+from backend.schemas import AgentStep
 
-router = APIRouter(prefix="/api/v1/agent", tags=["Agent Mode"])
+
 PLANS = {}
 ALLOWED = {"reason", "calculate", "utc_time"}
-OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
-       ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv,
-       ast.Mod: operator.mod, ast.Pow: operator.pow}
+OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+}
 UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 
 
-class GoalRequest(BaseModel):
-    goal: str = Field(min_length=3, max_length=2000)
+class PlanGenerationError(RuntimeError):
+    pass
 
 
-class Step(BaseModel):
-    title: str = Field(min_length=3, max_length=160)
-    instruction: str = Field(min_length=3, max_length=1200)
-    tool: Literal["reason", "calculate", "utc_time"]
-    status: Literal["pending", "running", "completed", "failed"] = "pending"
-    result: Optional[str] = None
+class PlanNotFoundError(LookupError):
+    pass
+
+
+class StepNotFoundError(LookupError):
+    pass
+
+
+class EarlierStepsIncompleteError(RuntimeError):
+    pass
+
+
+class StepAlreadyRunningError(RuntimeError):
+    pass
 
 
 class AgentState(TypedDict):
@@ -49,6 +58,7 @@ def _safe_calc(expression: str) -> str:
     if len(expression) > 120:
         raise ValueError("Expression too long")
     tree = ast.parse(expression, mode="eval")
+
     def visit(node, depth=0):
         if depth > 12:
             raise ValueError("Expression too complex")
@@ -67,6 +77,7 @@ def _safe_calc(expression: str) -> str:
                 raise ValueError("Result too large")
             return result
         raise ValueError("Only basic arithmetic is supported")
+
     return str(visit(tree.body))
 
 
@@ -96,12 +107,13 @@ execution_graph = graph_builder.compile()
 def snapshot(plan_id):
     plan = PLANS.get(plan_id)
     if plan is None:
-        raise HTTPException(404, "Plan not found (plans reset when the server restarts).")
+        raise PlanNotFoundError(
+            "Plan not found (plans reset when the server restarts)."
+        )
     return {"plan_id": plan_id, **plan}
 
 
-@router.post("/plans")
-async def create_plan(request: GoalRequest):
+async def create_plan(goal: str):
     prompt = (
         "You are a task planner. Return ONLY a JSON object with a 'steps' array of 1 to 5 objects. "
         "Each object must have 'title', 'instruction', and 'tool'. "
@@ -112,7 +124,7 @@ async def create_plan(request: GoalRequest):
         "Never claim external web browsing, emails, file writes, or other capabilities. "
         "For requests requiring unsupported tools, include a reason step explaining the limitation "
         "and offering a useful offline alternative. "
-        "Plan sequentially, with each step self-contained. Goal: " + request.goal
+        "Plan sequentially, with each step self-contained. Goal: " + goal
     )
     try:
         response = await asyncio.to_thread(model.invoke, [
@@ -123,40 +135,41 @@ async def create_plan(request: GoalRequest):
         if raw.startswith("```"):
             raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
         data = json.loads(raw)
-        steps = [Step.model_validate(s).model_dump() for s in data["steps"]]
+        steps = [AgentStep.model_validate(step).model_dump() for step in data["steps"]]
         if not 1 <= len(steps) <= 5:
             raise ValueError("Expected 1–5 steps")
     except Exception as exc:
-        raise HTTPException(502, "Could not generate a valid plan. Please try a clearer goal.") from exc
+        raise PlanGenerationError from exc
+
     plan_id = str(uuid4())
-    PLANS[plan_id] = {"goal": request.goal, "steps": steps}
+    PLANS[plan_id] = {"goal": goal, "steps": steps}
     return snapshot(plan_id)
 
 
-@router.get("/plans/{plan_id}")
-async def get_plan(plan_id: str):
+def get_plan(plan_id: str):
     return snapshot(plan_id)
 
 
-@router.post("/plans/{plan_id}/steps/{step_index}/run")
 async def run_step(plan_id: str, step_index: int):
     plan = PLANS.get(plan_id)
     if plan is None:
-        raise HTTPException(404, "Plan not found.")
+        raise PlanNotFoundError("Plan not found.")
     steps = plan["steps"]
     if step_index < 0 or step_index >= len(steps):
-        raise HTTPException(404, "Step not found.")
-    if any(s["status"] != "completed" for s in steps[:step_index]):
-        raise HTTPException(409, "Complete earlier steps first.")
+        raise StepNotFoundError("Step not found.")
+    if any(step["status"] != "completed" for step in steps[:step_index]):
+        raise EarlierStepsIncompleteError("Complete earlier steps first.")
     step = steps[step_index]
     if step["status"] == "completed":
         return snapshot(plan_id)
     if step["status"] == "running":
-        raise HTTPException(409, "Step already running.")
+        raise StepAlreadyRunningError("Step already running.")
     step["status"] = "running"
     try:
         result = await execution_graph.ainvoke({
-            "instruction": step["instruction"], "tool": step["tool"], "result": ""
+            "instruction": step["instruction"],
+            "tool": step["tool"],
+            "result": "",
         })
         step["result"] = result["result"]
         step["status"] = "completed"

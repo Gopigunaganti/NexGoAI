@@ -4,13 +4,19 @@ from typing import Iterator, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.repositories import conversations
-from backend.retrieval import (
+from backend.ai.embeddings import embed_query
+from backend.ai.llm import (
+    MODEL_NAME,
+    generate_response,
+    stream_response,
+)
+from backend.ai.retrieval import (
+    MAX_RETRIEVED_CHUNKS,
     format_context,
     format_source_citations,
-    retrieve_relevant_chunks,
 )
-from backend.services import generate_response, stream_response
+from backend.repositories import conversations, documents
+
 
 MAX_HISTORY_MESSAGES = 10
 
@@ -20,7 +26,16 @@ async def _document_context(
     message: str,
     document_ids: list[str],
 ) -> tuple[str, str]:
-    chunks = await retrieve_relevant_chunks(db, message, document_ids)
+    if document_ids:
+        query_vector = await asyncio.to_thread(embed_query, message)
+        chunks = await documents.search_relevant_chunks(
+            db,
+            document_ids,
+            query_vector,
+            MAX_RETRIEVED_CHUNKS,
+        )
+    else:
+        chunks = []
     return format_context(chunks), format_source_citations(chunks)
 
 
@@ -47,7 +62,7 @@ async def generate_chat_reply(
         context=context,
     )
     answer += citations
-    await conversations.save_exchange(conversation_id, message, answer)
+    await conversations.save_exchange(db, conversation_id, message, answer)
     return answer
 
 
@@ -81,6 +96,7 @@ async def stream_chat_reply(
         yield citations
 
     await conversations.save_exchange(
+        db,
         conversation_id,
         message,
         full_answer,

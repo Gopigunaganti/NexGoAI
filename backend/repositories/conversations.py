@@ -3,7 +3,6 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.db_session import AsyncSessionLocal
 from backend.models import Conversation, Message
 
 
@@ -58,11 +57,12 @@ async def delete_all_conversations(db: AsyncSession) -> int:
 
 
 async def save_exchange(
+    db: AsyncSession,
     conversation_id: str,
     user_message: str,
     assistant_message: str,
 ) -> None:
-    async with AsyncSessionLocal() as db:
+    try:
         conversation = await db.get(Conversation, conversation_id)
         if conversation is None:
             conversation = Conversation(
@@ -84,3 +84,6 @@ async def save_exchange(
             ),
         ])
         await db.commit()
+    except Exception:
+        await db.rollback()
+        raise

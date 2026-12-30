@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 
 from backend.api.v1.endpoints import chat, conversations, documents
-from backend.db_session import get_db
+from backend.db.session import get_db
 from backend.main import app
 
 
@@ -13,7 +13,8 @@ class APIContractTests(unittest.TestCase):
         async def override_get_db():
             yield object()
 
-        app.dependency_overrides[get_db] = override_get_db
+        self.override_get_db = override_get_db
+        app.dependency_overrides[get_db] = self.override_get_db
         self.client = TestClient(app)
         self.client.__enter__()
 
@@ -41,7 +42,15 @@ class APIContractTests(unittest.TestCase):
             if path in expected
         }
         self.assertEqual(actual, expected)
-        self.assertFalse(any(path.startswith("/api/v1/agent") for path in paths))
+
+    def test_agent_mode_routes_remain_unmounted(self):
+        response = self.client.get("/openapi.json")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(any(
+            path.startswith("/api/v1/agent")
+            for path in response.json()["paths"]
+        ))
 
     def test_health_response_contract(self):
         response = self.client.get("/health")
@@ -182,6 +191,51 @@ class APIContractTests(unittest.TestCase):
         self.assertIn('event: token\ndata: {"text": "hello"}', response.text)
         self.assertIn('event: token\ndata: {"text": " world"}', response.text)
         self.assertIn('event: done\ndata: {"conversation_id": "conversation-2"', response.text)
+
+    def test_stream_persists_before_request_session_is_closed(self):
+        events = []
+
+        class TrackingSession:
+            closed = False
+
+        db = TrackingSession()
+
+        async def override_get_db():
+            try:
+                yield db
+            finally:
+                db.closed = True
+                events.append("closed")
+
+        async def save_exchange(session, *args):
+            self.assertIs(session, db)
+            self.assertFalse(session.closed)
+            events.append("saved")
+
+        app.dependency_overrides[get_db] = override_get_db
+        with (
+            patch.object(
+                chat,
+                "load_recent_history",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch(
+                "backend.services.chat.stream_response",
+                return_value=iter(["answer"]),
+            ),
+            patch(
+                "backend.services.chat.conversations.save_exchange",
+                new=AsyncMock(side_effect=save_exchange),
+            ),
+        ):
+            response = self.client.post(
+                "/api/v1/chat/stream",
+                json={"message": "hello", "conversation_id": "conversation-3"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("event: done", response.text)
+        self.assertEqual(events, ["saved", "closed"])
 
     def test_conversation_list_shape(self):
         expected = [{
