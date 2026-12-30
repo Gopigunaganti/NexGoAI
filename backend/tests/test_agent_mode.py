@@ -9,6 +9,14 @@ from backend.agent_mode import _safe_calc
 from backend.main import app
 
 
+class FakeChatModel:
+    def __init__(self, response_content):
+        self.response_content = response_content
+
+    def invoke(self, _messages):
+        return SimpleNamespace(content=self.response_content)
+
+
 class AgentModeTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
@@ -40,8 +48,8 @@ class AgentModeTests(unittest.TestCase):
         )
 
         with patch(
-            "backend.agent_mode.model.invoke",
-            return_value=planned_response,
+            "backend.agent_mode.model",
+            FakeChatModel(planned_response.content),
         ):
             create_response = self.client.post(
                 "/api/v1/agent/plans",
@@ -81,8 +89,8 @@ class AgentModeTests(unittest.TestCase):
         )
 
         with patch(
-            "backend.agent_mode.model.invoke",
-            return_value=planned_response,
+            "backend.agent_mode.model",
+            FakeChatModel(planned_response.content),
         ):
             create_response = self.client.post(
                 "/api/v1/agent/plans",
