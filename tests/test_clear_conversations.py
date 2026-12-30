@@ -6,7 +6,7 @@ os.environ.setdefault("GROQ_API_KEY", "test-key")
 
 from fastapi.testclient import TestClient
 
-from backend.db_session import get_db
+from backend.db.session import get_db
 from backend.main import app
 
 

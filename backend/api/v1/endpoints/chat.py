@@ -6,14 +6,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.chat_service import (
+from backend.services.chat import (
+    MODEL_NAME,
     generate_chat_reply,
     load_recent_history,
     stream_chat_reply,
 )
-from backend.db_session import get_db
+from backend.db.session import get_db
 from backend.schemas import ChatRequest, ChatResponse
-from backend.services import MODEL_NAME
 
 router = APIRouter(prefix="/api/v1")
 logger = logging.getLogger(__name__)

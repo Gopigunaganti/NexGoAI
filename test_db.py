@@ -1,6 +1,6 @@
 import asyncio
 
-from backend.database import test_database_connection
+from backend.db.session import test_database_connection
 
 
 async def main():

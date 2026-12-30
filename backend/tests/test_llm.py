@@ -1,9 +1,9 @@
 import unittest
 
-from backend.services import MAX_PROMPT_CHARACTERS, _prepare_inputs
+from backend.ai.llm import MAX_PROMPT_CHARACTERS, _prepare_inputs
 
 
-class ServicePromptTests(unittest.TestCase):
+class LLMPromptTests(unittest.TestCase):
     def test_prompt_budget_keeps_question_context_and_most_recent_history(self):
         message = "q" * 4000
         context = "c" * 4000

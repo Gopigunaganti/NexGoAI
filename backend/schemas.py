@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, validator
 
@@ -22,3 +22,15 @@ class ChatResponse(BaseModel):
     conversation_id: str
     message: str
     model: str
+
+
+class AgentGoalRequest(BaseModel):
+    goal: str = Field(min_length=3, max_length=2000)
+
+
+class AgentStep(BaseModel):
+    title: str = Field(min_length=3, max_length=160)
+    instruction: str = Field(min_length=3, max_length=1200)
+    tool: Literal["reason", "calculate", "utc_time"]
+    status: Literal["pending", "running", "completed", "failed"] = "pending"
+    result: Optional[str] = None

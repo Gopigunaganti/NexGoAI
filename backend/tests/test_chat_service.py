@@ -1,10 +1,28 @@
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from backend.chat_service import generate_chat_reply, stream_chat_reply
+from backend.services.chat import (
+    _document_context,
+    generate_chat_reply,
+    stream_chat_reply,
+)
 
 
 class ChatServiceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_no_selected_documents_skips_embedding_and_repository_search(self):
+        with (
+            patch("backend.services.chat.embed_query") as embed_query,
+            patch(
+                "backend.services.chat.documents.search_relevant_chunks",
+                new=AsyncMock(),
+            ) as search_relevant_chunks,
+        ):
+            chunks = await _document_context(object(), "question", [])
+
+        self.assertEqual(chunks, ("", ""))
+        embed_query.assert_not_called()
+        search_relevant_chunks.assert_not_awaited()
+
     async def test_generate_reply_uses_recent_history_and_persists_exchange(self):
         history = [
             {"role": "user", "content": str(index)}
@@ -13,15 +31,15 @@ class ChatServiceTests(unittest.IsolatedAsyncioTestCase):
         db = object()
         with (
             patch(
-                "backend.chat_service.conversations.load_history",
+                "backend.services.chat.conversations.load_history",
                 new=AsyncMock(return_value=history),
             ),
             patch(
-                "backend.chat_service.generate_response",
+                "backend.services.chat.generate_response",
                 return_value="answer",
             ) as generate_response,
             patch(
-                "backend.chat_service.conversations.save_exchange",
+                "backend.services.chat.conversations.save_exchange",
                 new=AsyncMock(),
             ) as save_exchange,
         ):
@@ -33,6 +51,7 @@ class ChatServiceTests(unittest.IsolatedAsyncioTestCase):
             history[-10:],
         )
         save_exchange.assert_awaited_once_with(
+            db,
             "conversation-1",
             "question",
             "answer",
@@ -43,11 +62,11 @@ class ChatServiceTests(unittest.IsolatedAsyncioTestCase):
         save_exchange = AsyncMock()
         with (
             patch(
-                "backend.chat_service.stream_response",
+                "backend.services.chat.stream_response",
                 return_value=iter(["first", " second"]),
             ),
             patch(
-                "backend.chat_service.conversations.save_exchange",
+                "backend.services.chat.conversations.save_exchange",
                 new=save_exchange,
             ),
         ):
@@ -62,6 +81,7 @@ class ChatServiceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(chunks, ["first", " second"])
         save_exchange.assert_awaited_once_with(
+            db,
             "conversation-2",
             "question",
             "first second",

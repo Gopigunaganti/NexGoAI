@@ -1,9 +1,30 @@
+from collections.abc import Sequence
 from typing import Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
 from backend.models import Document, DocumentChunk
+
+
+async def search_relevant_chunks(
+    db: AsyncSession,
+    document_ids: Sequence[str],
+    query_vector: list[float],
+    limit: int,
+) -> list[DocumentChunk]:
+    if not document_ids:
+        return []
+
+    result = await db.execute(
+        select(DocumentChunk)
+        .options(joinedload(DocumentChunk.document))
+        .where(DocumentChunk.document_id.in_(document_ids))
+        .order_by(DocumentChunk.embedding.cosine_distance(query_vector))
+        .limit(limit)
+    )
+    return list(result.scalars().all())
 
 
 async def list_documents(db: AsyncSession) -> list[dict]:

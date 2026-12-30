@@ -3,8 +3,8 @@ import logging
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.db_session import get_db
-from backend.document_service import (
+from backend.db.session import get_db
+from backend.services.documents import (
     DocumentEmbeddingError,
     DocumentStorageError,
     create_document,

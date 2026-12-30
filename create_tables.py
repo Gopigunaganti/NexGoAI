@@ -1,6 +1,6 @@
 import asyncio
 
-from backend.database import create_tables
+from backend.db.session import create_tables
 
 
 async def main():
