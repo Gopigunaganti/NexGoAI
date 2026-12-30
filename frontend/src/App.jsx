@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./App.css";
+import AgentMode from "./AgentMode.jsx";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -56,7 +57,7 @@ async function responseError(response, fallback) {
   return fallback;
 }
 
-function App() {
+function ChatApp() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [documentsOpen, setDocumentsOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -578,6 +579,13 @@ function App() {
         >
           <Plus size={18} /> New conversation <span>↗</span>
         </button>
+        <a
+          className="new-chat"
+          href="/agent"
+          style={{ textDecoration: "none", justifyContent: "center", marginBottom: 10 }}
+        >
+          <Sparkles size={18} /> Agent Mode <span>↗</span>
+        </a>
         <label className="history-search">
           <Search size={16} />
           <input
@@ -1049,4 +1057,7 @@ function App() {
     </div>
   );
 }
-export default App;
+export default function App() {
+  const path = window.location.pathname.replace(/\/$/, "");
+  return path === "/agent" ? <AgentMode /> : <ChatApp />;
+}
