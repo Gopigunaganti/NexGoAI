@@ -20,6 +20,8 @@ VALID_ENVIRONMENT = {
         "postgresql+asyncpg://test_user:test_password@localhost:5432/test_db"
     ),
     "GROQ_API_KEY": "test-groq-key",
+    "JWT_SECRET_KEY": "test-jwt-signing-key-that-is-at-least-32-bytes",
+    "AUTH_COOKIE_SECURE": "false",
 }
 
 
@@ -40,6 +42,23 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaisesRegex(ConfigurationError, "GROQ_API_KEY is required"):
             Settings.from_environment(environment)
 
+    def test_requires_a_strong_jwt_secret(self):
+        for value in ("", "too-short"):
+            with self.subTest(value=value):
+                environment = {
+                    **VALID_ENVIRONMENT,
+                    "JWT_SECRET_KEY": value,
+                }
+                with self.assertRaisesRegex(ConfigurationError, "JWT_SECRET_KEY"):
+                    Settings.from_environment(environment)
+
+    def test_requires_explicit_cookie_security_setting(self):
+        environment = dict(VALID_ENVIRONMENT)
+        environment.pop("AUTH_COOKIE_SECURE")
+
+        with self.assertRaisesRegex(ConfigurationError, "AUTH_COOKIE_SECURE"):
+            Settings.from_environment(environment)
+
     def test_rejects_malformed_or_unsupported_database_urls(self):
         for value in ("not-a-url", "postgresql://localhost/test_db"):
             with self.subTest(value=value):
@@ -57,12 +76,15 @@ class SettingsTests(unittest.TestCase):
             "RAG_TOP_K": "8",
             "LOG_LEVEL": "debug",
             "CORS_ORIGINS": "http://localhost:5173, https://example.test",
+            "AUTH_COOKIE_SECURE": "true",
         })
 
         self.assertEqual(settings.groq_model, "test-model")
         self.assertEqual(settings.groq_api_key.get_secret_value(), "test-groq-key")
         self.assertEqual(settings.rag_top_k, 8)
         self.assertEqual(settings.log_level, "DEBUG")
+        self.assertEqual(settings.jwt_access_token_minutes, 15)
+        self.assertTrue(settings.auth_cookie_secure)
         self.assertEqual(
             settings.cors_origins,
             ("http://localhost:5173", "https://example.test"),
@@ -82,6 +104,35 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings.rag_top_k, DEFAULT_RAG_TOP_K)
         self.assertEqual(settings.log_level, DEFAULT_LOG_LEVEL)
         self.assertEqual(settings.cors_origins, DEFAULT_CORS_ORIGINS)
+        self.assertEqual(settings.jwt_access_token_minutes, 15)
+
+    def test_validates_auth_cookie_and_token_lifetime_settings(self):
+        settings = Settings.from_environment({
+            **VALID_ENVIRONMENT,
+            "JWT_ACCESS_TOKEN_MINUTES": "30",
+            "AUTH_COOKIE_SECURE": "true",
+        })
+        self.assertEqual(settings.jwt_access_token_minutes, 30)
+        self.assertTrue(settings.auth_cookie_secure)
+
+        with self.assertRaisesRegex(ConfigurationError, "AUTH_COOKIE_SECURE"):
+            Settings.from_environment({
+                **VALID_ENVIRONMENT,
+                "CORS_ORIGINS": "https://app.example.test",
+            })
+
+        for name, value in (
+            ("JWT_ACCESS_TOKEN_MINUTES", "not-a-number"),
+            ("JWT_ACCESS_TOKEN_MINUTES", "0"),
+            ("JWT_ACCESS_TOKEN_MINUTES", "1441"),
+            ("AUTH_COOKIE_SECURE", "yes"),
+        ):
+            with self.subTest(name=name, value=value):
+                with self.assertRaisesRegex(ConfigurationError, name):
+                    Settings.from_environment({
+                        **VALID_ENVIRONMENT,
+                        name: value,
+                    })
 
     def test_secrets_are_masked_in_representations(self):
         settings = Settings.from_environment(VALID_ENVIRONMENT)
@@ -89,8 +140,13 @@ class SettingsTests(unittest.TestCase):
 
         self.assertIsInstance(settings.database_url, SecretStr)
         self.assertIsInstance(settings.groq_api_key, SecretStr)
+        self.assertIsInstance(settings.jwt_secret_key, SecretStr)
         self.assertNotIn("test_password", settings_repr)
         self.assertNotIn("test-groq-key", settings_repr)
+        self.assertNotIn(
+            VALID_ENVIRONMENT["JWT_SECRET_KEY"],
+            settings_repr,
+        )
         self.assertNotIn("test_password", str(settings.database_url))
         self.assertNotIn("test-groq-key", str(settings.groq_api_key))
 

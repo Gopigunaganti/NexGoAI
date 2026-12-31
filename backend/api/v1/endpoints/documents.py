@@ -3,7 +3,9 @@ import logging
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.api.v1.dependencies import get_current_user
 from backend.db.session import get_db
+from backend.models import User
 from backend.services.documents import (
     DocumentEmbeddingError,
     DocumentStorageError,
@@ -24,9 +26,10 @@ logger = logging.getLogger(__name__)
 @router.get("/documents")
 async def list_documents_endpoint(
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     try:
-        return {"documents": await list_documents(db)}
+        return {"documents": await list_documents(db, user.id)}
     except Exception as exc:
         logger.exception("Failed to list documents")
         raise HTTPException(
@@ -39,12 +42,14 @@ async def list_documents_endpoint(
 async def upload_document(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     try:
         content = await file.read(MAX_PDF_SIZE_BYTES + 1)
         try:
             return await create_document(
                 db,
+                user.id,
                 file.filename or "",
                 file.content_type,
                 content,
@@ -75,9 +80,10 @@ async def upload_document(
 async def delete_document_endpoint(
     document_id: str,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     try:
-        deleted = await delete_document(db, document_id)
+        deleted = await delete_document(db, user.id, document_id)
     except DocumentStorageError as exc:
         logger.exception("PDF document deletion failed")
         raise HTTPException(

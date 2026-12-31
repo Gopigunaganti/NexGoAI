@@ -33,6 +33,7 @@ class DocumentServiceTests(unittest.IsolatedAsyncioTestCase):
         ):
             result = await create_document(
                 db,
+                "user-1",
                 "guide.pdf",
                 "application/pdf",
                 b"%PDF-1.7 data",
@@ -41,6 +42,7 @@ class DocumentServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["filename"], "guide.pdf")
         self.assertEqual(result["chunk_count"], 2)
         document = save_document.await_args.args[1]
+        self.assertEqual(document.user_id, "user-1")
         self.assertEqual(
             [
                 (chunk.page_number, chunk.content, chunk.embedding)

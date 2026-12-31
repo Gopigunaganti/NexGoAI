@@ -7,10 +7,33 @@ from backend.repositories import documents
 
 
 class DocumentsRepositoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_get_document_query_is_scoped_to_user(self):
+        result = Mock()
+        result.scalar_one_or_none.return_value = None
+        db = Mock(execute=AsyncMock(return_value=result))
+
+        document = await documents.get_document(
+            db,
+            "user-1",
+            "document-1",
+        )
+
+        self.assertIsNone(document)
+        statement = db.execute.await_args.args[0]
+        compiled = statement.compile(dialect=postgresql.dialect())
+        self.assertIn("documents.user_id =", str(compiled))
+        self.assertIn("user-1", compiled.params.values())
+
     async def test_empty_document_scope_skips_database_query(self):
         db = Mock(execute=AsyncMock())
 
-        chunks = await documents.search_relevant_chunks(db, [], [0.0] * 768, 4)
+        chunks = await documents.search_relevant_chunks(
+            db,
+            "user-1",
+            [],
+            [0.0] * 768,
+            4,
+        )
 
         self.assertEqual(chunks, [])
         db.execute.assert_not_awaited()
@@ -22,6 +45,7 @@ class DocumentsRepositoryTests(unittest.IsolatedAsyncioTestCase):
 
         chunks = await documents.search_relevant_chunks(
             db,
+            "user-1",
             ["selected-document"],
             [0.0] * 768,
             4,
@@ -31,7 +55,8 @@ class DocumentsRepositoryTests(unittest.IsolatedAsyncioTestCase):
         statement = db.execute.await_args.args[0]
         compiled = statement.compile(dialect=postgresql.dialect())
         sql = str(compiled)
-        self.assertIn("document_chunks.document_id IN", sql)
+        self.assertIn("documents.id IN", sql)
+        self.assertIn("documents.user_id =", sql)
         self.assertIn("document_chunks.embedding <=>", sql)
         self.assertIn("LIMIT", sql)
         self.assertIn(4, compiled.params.values())

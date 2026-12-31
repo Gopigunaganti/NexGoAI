@@ -1,4 +1,6 @@
 asyncpg
+alembic
+email-validator
 fastapi
 fastembed
 langchain-core
@@ -6,6 +8,8 @@ langchain-groq
 langgraph
 pgvector
 pypdf
+PyJWT
+pwdlib[argon2]
 python-multipart
 python-dotenv
 sqlalchemy[asyncio]

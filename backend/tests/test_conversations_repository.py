@@ -1,8 +1,10 @@
 import unittest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from backend.models import Conversation, Message
 from backend.repositories import conversations
+from sqlalchemy.dialects import postgresql
 
 
 class FakeResult:
@@ -14,6 +16,9 @@ class FakeResult:
 
     def all(self):
         return self.rows
+
+    def scalar_one_or_none(self):
+        return self.rows[0] if self.rows else None
 
 
 class FakeSession:
@@ -34,7 +39,7 @@ class ConversationsRepositoryTests(unittest.IsolatedAsyncioTestCase):
         db = Mock()
         db.execute = AsyncMock(return_value=FakeResult(rows))
 
-        history = await conversations.load_history(db, "conversation-1")
+        history = await conversations.load_history(db, "user-1", "conversation-1")
 
         self.assertEqual(
             history,
@@ -44,10 +49,26 @@ class ConversationsRepositoryTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    async def test_get_conversation_query_is_scoped_to_user(self):
+        db = Mock(execute=AsyncMock(return_value=FakeResult([])))
+
+        conversation = await conversations.get_conversation(
+            db,
+            "user-1",
+            "conversation-1",
+        )
+
+        self.assertIsNone(conversation)
+        statement = db.execute.await_args.args[0]
+        compiled = statement.compile(dialect=postgresql.dialect())
+        self.assertIn("conversations.user_id =", str(compiled))
+        self.assertIn("user-1", compiled.params.values())
+
     async def test_save_exchange_creates_conversation_and_commits_messages(self):
         session = FakeSession()
         await conversations.save_exchange(
             session,
+            "user-1",
             "conversation-2",
             "a long enough title",
             "answer",
@@ -56,6 +77,7 @@ class ConversationsRepositoryTests(unittest.IsolatedAsyncioTestCase):
         created_conversation = session.add.call_args.args[0]
         self.assertIsInstance(created_conversation, Conversation)
         self.assertEqual(created_conversation.title, "a long enough title")
+        self.assertEqual(created_conversation.user_id, "user-1")
         messages = session.add_all.call_args.args[0]
         self.assertEqual(
             [(message.role, message.content) for message in messages],
@@ -70,9 +92,26 @@ class ConversationsRepositoryTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "commit failed"):
             await conversations.save_exchange(
                 session,
+                "user-1",
                 "conversation-3",
                 "question",
                 "answer",
             )
 
+        session.rollback.assert_awaited_once()
+
+    async def test_save_exchange_refuses_conversation_owned_by_another_user(self):
+        session = FakeSession()
+        session.get.return_value = SimpleNamespace(user_id="user-2")
+
+        with self.assertRaisesRegex(LookupError, "Conversation not found"):
+            await conversations.save_exchange(
+                session,
+                "user-1",
+                "conversation-4",
+                "question",
+                "answer",
+            )
+
+        session.add_all.assert_not_called()
         session.rollback.assert_awaited_once()

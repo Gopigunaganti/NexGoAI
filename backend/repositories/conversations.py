@@ -8,11 +8,16 @@ from backend.models import Conversation, Message
 
 async def load_history(
     db: AsyncSession,
+    user_id: str,
     conversation_id: str,
 ) -> list[dict[str, str]]:
     result = await db.execute(
         select(Message)
-        .where(Message.conversation_id == conversation_id)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .where(
+            Conversation.user_id == user_id,
+            Message.conversation_id == conversation_id,
+        )
         .order_by(Message.created_at, Message.id)
     )
     return [
@@ -21,18 +26,30 @@ async def load_history(
     ]
 
 
-async def list_conversations(db: AsyncSession) -> list[Conversation]:
+async def list_conversations(
+    db: AsyncSession,
+    user_id: str,
+) -> list[Conversation]:
     result = await db.execute(
-        select(Conversation).order_by(Conversation.created_at.desc())
+        select(Conversation)
+        .where(Conversation.user_id == user_id)
+        .order_by(Conversation.created_at.desc())
     )
     return list(result.scalars().all())
 
 
 async def get_conversation(
     db: AsyncSession,
+    user_id: str,
     conversation_id: str,
 ) -> Optional[Conversation]:
-    return await db.get(Conversation, conversation_id)
+    result = await db.execute(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.user_id == user_id,
+        )
+    )
+    return result.scalar_one_or_none()
 
 
 async def delete_conversation(
@@ -43,9 +60,11 @@ async def delete_conversation(
     await db.commit()
 
 
-async def delete_all_conversations(db: AsyncSession) -> int:
+async def delete_all_conversations(db: AsyncSession, user_id: str) -> int:
     try:
-        result = await db.execute(select(Conversation))
+        result = await db.execute(
+            select(Conversation).where(Conversation.user_id == user_id)
+        )
         conversations = result.scalars().all()
         for conversation in conversations:
             await db.delete(conversation)
@@ -58,16 +77,20 @@ async def delete_all_conversations(db: AsyncSession) -> int:
 
 async def save_exchange(
     db: AsyncSession,
+    user_id: str,
     conversation_id: str,
     user_message: str,
     assistant_message: str,
 ) -> None:
     try:
         conversation = await db.get(Conversation, conversation_id)
+        if conversation is not None and conversation.user_id != user_id:
+            raise LookupError("Conversation not found.")
         if conversation is None:
             conversation = Conversation(
                 id=conversation_id,
                 title=user_message[:40] or "New chat",
+                user_id=user_id,
             )
             db.add(conversation)
 

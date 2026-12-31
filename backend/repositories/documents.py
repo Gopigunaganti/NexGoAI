@@ -3,13 +3,14 @@ from typing import Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import contains_eager
 
 from backend.models import Document, DocumentChunk
 
 
 async def search_relevant_chunks(
     db: AsyncSession,
+    user_id: str,
     document_ids: Sequence[str],
     query_vector: list[float],
     limit: int,
@@ -19,15 +20,19 @@ async def search_relevant_chunks(
 
     result = await db.execute(
         select(DocumentChunk)
-        .options(joinedload(DocumentChunk.document))
-        .where(DocumentChunk.document_id.in_(document_ids))
+        .join(DocumentChunk.document)
+        .options(contains_eager(DocumentChunk.document))
+        .where(
+            Document.user_id == user_id,
+            Document.id.in_(document_ids),
+        )
         .order_by(DocumentChunk.embedding.cosine_distance(query_vector))
         .limit(limit)
     )
     return list(result.scalars().all())
 
 
-async def list_documents(db: AsyncSession) -> list[dict]:
+async def list_documents(db: AsyncSession, user_id: str) -> list[dict]:
     result = await db.execute(
         select(
             Document.id,
@@ -36,6 +41,7 @@ async def list_documents(db: AsyncSession) -> list[dict]:
             func.count(DocumentChunk.id).label("chunk_count"),
         )
         .outerjoin(DocumentChunk, DocumentChunk.document_id == Document.id)
+        .where(Document.user_id == user_id)
         .group_by(Document.id)
         .order_by(Document.created_at.desc())
     )
@@ -61,9 +67,16 @@ async def save_document(db: AsyncSession, document: Document) -> None:
 
 async def get_document(
     db: AsyncSession,
+    user_id: str,
     document_id: str,
 ) -> Optional[Document]:
-    return await db.get(Document, document_id)
+    result = await db.execute(
+        select(Document).where(
+            Document.id == document_id,
+            Document.user_id == user_id,
+        )
+    )
+    return result.scalar_one_or_none()
 
 
 async def delete_document(db: AsyncSession, document: Document) -> None:
