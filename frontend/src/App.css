@@ -7,6 +7,106 @@
   --muted: #677085;
   --line: #e5e7ef;
 }
+.auth-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse at 50% 20%, #f0edfa, transparent 60%), #f8f9fc;
+}
+.auth-card {
+  width: min(100%, 420px);
+  padding: 34px;
+  border: 1px solid #e5e7ef;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 16px 50px #2723450d;
+}
+.auth-brand {
+  display: flex;
+  align-items: center;
+  margin-bottom: 32px;
+  color: #292d43;
+  font-size: 22px;
+  font-weight: 600;
+}
+.auth-brand > span:last-child {
+  color: #7669c6;
+}
+.auth-brand .brand-mark {
+  margin-right: 10px;
+}
+.auth-card h1 {
+  margin: 0;
+  color: #292d43;
+  font-size: 24px;
+  letter-spacing: -0.6px;
+}
+.auth-card > p {
+  margin: 10px 0 24px;
+  color: #73798d;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.auth-form {
+  display: grid;
+  gap: 16px;
+}
+.auth-form label {
+  display: grid;
+  gap: 8px;
+  color: #4b5268;
+  font-size: 12px;
+  font-weight: 550;
+}
+.auth-form input {
+  width: 100%;
+  border: 1px solid #dcdfea;
+  border-radius: 8px;
+  padding: 11px 12px;
+  color: #303449;
+  font-size: 14px;
+}
+.auth-form input:focus {
+  border-color: #9c95eb;
+}
+.auth-hint {
+  margin-top: -10px;
+  color: #73798d;
+  font-size: 11px;
+}
+.auth-error {
+  margin: 0;
+  color: #a33b4b;
+  font-size: 12px;
+}
+.auth-submit {
+  border: 1px solid #7568df;
+  border-radius: 8px;
+  padding: 12px;
+  background: #6b5bd7;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 550;
+}
+.auth-submit:hover {
+  background: #7969e4;
+}
+.auth-switch {
+  margin: 20px 0 0;
+  color: #73798d;
+  text-align: center;
+  font-size: 12px;
+}
+.auth-switch button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #635bdf;
+  font-size: inherit;
+  font-weight: 550;
+}
 * {
   box-sizing: border-box;
 }
@@ -244,6 +344,10 @@ button {
   padding-top: 20px;
   border-top: 1px solid #303448;
 }
+.workspace-profile > div {
+  min-width: 0;
+  flex: 1;
+}
 .profile-icon {
   background: #34334f;
   color: #d1c9ff;
@@ -263,6 +367,9 @@ button {
   font-size: 12px;
   font-weight: 500;
   color: #e4e5f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .workspace-profile small {
   font-size: 11px;

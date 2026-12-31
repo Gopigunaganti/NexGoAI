@@ -22,12 +22,13 @@ class DocumentStorageError(RuntimeError):
     pass
 
 
-async def list_documents(db: AsyncSession) -> list[dict]:
-    return await documents.list_documents(db)
+async def list_documents(db: AsyncSession, user_id: str) -> list[dict]:
+    return await documents.list_documents(db, user_id)
 
 
 async def create_document(
     db: AsyncSession,
+    user_id: str,
     filename: str,
     content_type: Optional[str],
     content: bytes,
@@ -45,7 +46,11 @@ async def create_document(
     except Exception as exc:
         raise DocumentEmbeddingError from exc
 
-    document = Document(id=str(uuid4()), filename=safe_filename)
+    document = Document(
+        id=str(uuid4()),
+        filename=safe_filename,
+        user_id=user_id,
+    )
     document.chunks = [
         DocumentChunk(
             page_number=chunk.page_number,
@@ -67,9 +72,13 @@ async def create_document(
     }
 
 
-async def delete_document(db: AsyncSession, document_id: str) -> bool:
+async def delete_document(
+    db: AsyncSession,
+    user_id: str,
+    document_id: str,
+) -> bool:
     try:
-        document = await documents.get_document(db, document_id)
+        document = await documents.get_document(db, user_id, document_id)
         if document is None:
             return False
         await documents.delete_document(db, document)

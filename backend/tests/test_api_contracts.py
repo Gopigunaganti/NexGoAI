@@ -1,8 +1,10 @@
 import unittest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
+from backend.api.v1.dependencies import get_current_user
 from backend.api.v1.endpoints import chat, conversations, documents
 from backend.db.session import get_db
 from backend.main import app
@@ -15,12 +17,21 @@ class APIContractTests(unittest.TestCase):
 
         self.override_get_db = override_get_db
         app.dependency_overrides[get_db] = self.override_get_db
-        self.client = TestClient(app)
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+            id="user-1",
+            email="user@example.test",
+            is_active=True,
+        )
+        self.client = TestClient(
+            app,
+            headers={"Origin": "http://localhost:5173"},
+        )
         self.client.__enter__()
 
     def tearDown(self):
         self.client.__exit__(None, None, None)
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
 
     def test_existing_paths_and_methods_remain_available(self):
         response = self.client.get("/openapi.json")
@@ -29,6 +40,10 @@ class APIContractTests(unittest.TestCase):
         paths = response.json()["paths"]
         expected = {
             "/health": {"get"},
+            "/api/v1/auth/register": {"post"},
+            "/api/v1/auth/login": {"post"},
+            "/api/v1/auth/logout": {"post"},
+            "/api/v1/auth/me": {"get"},
             "/api/v1/chat": {"post"},
             "/api/v1/chat/stream": {"post"},
             "/api/v1/conversations": {"get", "delete"},
@@ -63,7 +78,11 @@ class APIContractTests(unittest.TestCase):
             chat,
             "generate_chat_reply",
             new=AsyncMock(return_value="reply"),
-        ) as generate_chat_reply:
+        ) as generate_chat_reply, patch.object(
+            chat,
+            "conversation_exists",
+            new=AsyncMock(return_value=True),
+        ):
             response = self.client.post(
                 "/api/v1/chat",
                 json={
@@ -81,6 +100,7 @@ class APIContractTests(unittest.TestCase):
         self.assertEqual(response.json()["message"], "reply")
         generate_chat_reply.assert_awaited_once()
         self.assertEqual(generate_chat_reply.await_args.args[1:], (
+            "user-1",
             "conversation-1",
             "hello",
             [],
@@ -91,7 +111,11 @@ class APIContractTests(unittest.TestCase):
             chat,
             "generate_chat_reply",
             new=AsyncMock(return_value="reply"),
-        ) as generate_chat_reply:
+        ) as generate_chat_reply, patch.object(
+            chat,
+            "conversation_exists",
+            new=AsyncMock(return_value=True),
+        ):
             response = self.client.post(
                 "/api/v1/chat",
                 json={
@@ -103,10 +127,35 @@ class APIContractTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(generate_chat_reply.await_args.args[1:], (
+            "user-1",
             "conversation-1",
             "summarize this",
             ["document-1"],
         ))
+
+    def test_chat_rejects_unowned_conversation_id(self):
+        with (
+            patch.object(
+                chat,
+                "conversation_exists",
+                new=AsyncMock(return_value=False),
+            ),
+            patch.object(
+                chat,
+                "generate_chat_reply",
+                new=AsyncMock(return_value="must not run"),
+            ) as generate_chat_reply,
+        ):
+            response = self.client.post(
+                "/api/v1/chat",
+                json={
+                    "message": "hello",
+                    "conversation_id": "another-users-conversation",
+                },
+            )
+
+        self.assertEqual(response.status_code, 404)
+        generate_chat_reply.assert_not_awaited()
 
     def test_document_library_contracts(self):
         expected = [{
@@ -162,6 +211,7 @@ class APIContractTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json(), uploaded)
         self.assertEqual(create_document.await_args.args[1:], (
+            "user-1",
             "guide.pdf",
             "application/pdf",
             b"%PDF-1.7 placeholder",
@@ -173,6 +223,11 @@ class APIContractTests(unittest.TestCase):
             yield " world"
 
         with (
+            patch.object(
+                chat,
+                "conversation_exists",
+                new=AsyncMock(return_value=True),
+            ),
             patch.object(
                 chat,
                 "load_recent_history",
@@ -222,6 +277,11 @@ class APIContractTests(unittest.TestCase):
             patch(
                 "backend.services.chat.stream_response",
                 return_value=iter(["answer"]),
+            ),
+            patch.object(
+                chat,
+                "conversation_exists",
+                new=AsyncMock(return_value=True),
             ),
             patch(
                 "backend.services.chat.conversations.save_exchange",
@@ -287,3 +347,18 @@ class APIContractTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["deleted_count"], 2)
+
+    def test_protected_routes_require_authentication(self):
+        app.dependency_overrides.pop(get_current_user, None)
+
+        response = self.client.get("/api/v1/conversations")
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_mutating_api_routes_reject_untrusted_origins(self):
+        response = self.client.delete(
+            "/api/v1/conversations",
+            headers={"Origin": "https://attacker.example"},
+        )
+
+        self.assertEqual(response.status_code, 403)

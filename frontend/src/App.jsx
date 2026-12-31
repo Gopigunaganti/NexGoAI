@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import "./App.css";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import AuthPage from "./AuthPage";
+import { apiFetch, responseError } from "./api";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -10,6 +12,7 @@ import {
   ChevronDown,
   Copy,
   FileText,
+  LogOut,
   Menu,
   MessageSquare,
   Paperclip,
@@ -20,10 +23,8 @@ import {
   X,
 } from "lucide-react";
 
-const API_URL = "/api/v1";
-
 async function fetchConversations() {
-  const response = await fetch(`${API_URL}/conversations`, {
+  const response = await apiFetch("/conversations", {
     cache: "no-store",
   });
 
@@ -36,7 +37,7 @@ async function fetchConversations() {
 }
 
 async function fetchDocuments() {
-  const response = await fetch(`${API_URL}/documents`);
+  const response = await apiFetch("/documents");
 
   if (!response.ok) {
     throw new Error(`Backend returned HTTP ${response.status}`);
@@ -46,17 +47,10 @@ async function fetchDocuments() {
   return data.documents;
 }
 
-async function responseError(response, fallback) {
-  try {
-    const data = await response.json();
-    if (typeof data.detail === "string") return data.detail;
-  } catch {
-    // Use the fallback for responses without a readable API error.
-  }
-  return fallback;
-}
-
 function App() {
+  const [authStatus, setAuthStatus] = useState("checking");
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authError, setAuthError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [documentsOpen, setDocumentsOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -88,7 +82,103 @@ function App() {
   useEffect(() => {
     let cancelled = false;
 
+    async function restoreSession() {
+      try {
+        const response = await apiFetch("/auth/me");
+        if (!cancelled) {
+          if (response.ok) {
+            const user = await response.json();
+            setCurrentUser(user);
+            setAuthStatus("authenticated");
+          } else {
+            setCurrentUser(null);
+            setAuthStatus("anonymous");
+          }
+        }
+      } catch (error) {
+        console.error("Could not restore the authentication session:", error);
+        if (!cancelled) {
+          setCurrentUser(null);
+          setAuthStatus("anonymous");
+          setAuthError("Could not connect to the backend. Please try again.");
+        }
+      }
+    }
+
+    restoreSession();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    function handleUnauthorized() {
+      setCurrentUser(null);
+      setAuthStatus("anonymous");
+      setConversations([]);
+      setDocuments([]);
+      setMessages([]);
+      setMessage("");
+      setSelectedDocumentIds([]);
+      setConversationId(null);
+      setChatTitle("New chat");
+      setDocumentError("");
+      setHistoryError("");
+    }
+
+    window.addEventListener("nexgoai:unauthorized", handleUnauthorized);
+    return () => {
+      window.removeEventListener("nexgoai:unauthorized", handleUnauthorized);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadDocuments() {
+      if (authStatus !== "authenticated") {
+        setIsDocumentsLoading(false);
+        setDocuments([]);
+        return;
+      }
+
+      setIsDocumentsLoading(true);
+      try {
+        const items = await fetchDocuments();
+        if (!cancelled) {
+          setDocuments(items);
+          setDocumentError("");
+        }
+      } catch (error) {
+        console.error("Could not load PDFs:", error);
+        if (!cancelled) {
+          setDocumentError("PDF documents could not be loaded.");
+        }
+      } finally {
+        if (!cancelled) {
+          setIsDocumentsLoading(false);
+        }
+      }
+    }
+
+    loadDocuments();
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus]);
+
+  useEffect(() => {
+    let cancelled = false;
+
     async function loadConversations() {
+      if (authStatus !== "authenticated") {
+        setIsHistoryLoading(false);
+        setConversations([]);
+        return;
+      }
+
+      setIsHistoryLoading(true);
       try {
         const items = await fetchConversations();
         if (!cancelled) {
@@ -113,35 +203,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadDocuments() {
-      try {
-        const items = await fetchDocuments();
-        if (!cancelled) {
-          setDocuments(items);
-          setDocumentError("");
-        }
-      } catch (error) {
-        console.error("Could not load PDFs:", error);
-        if (!cancelled) {
-          setDocumentError("PDF documents could not be loaded.");
-        }
-      } finally {
-        if (!cancelled) {
-          setIsDocumentsLoading(false);
-        }
-      }
-    }
-
-    loadDocuments();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  }, [authStatus]);
 
   useEffect(() => {
     if (stickToBottom.current && scrollRef.current) {
@@ -160,6 +222,42 @@ function App() {
       setCopied(index);
     } catch {
       setChatError("Copy is unavailable. Select the response text to copy it.");
+    }
+  }
+
+  function handleAuthenticated(user) {
+    setCurrentUser(user);
+    setAuthStatus("authenticated");
+    setAuthError("");
+    setConversations([]);
+    setDocuments([]);
+    setMessages([]);
+    setConversationId(null);
+    setSelectedDocumentIds([]);
+    setIsHistoryLoading(true);
+    setIsDocumentsLoading(true);
+  }
+
+  async function handleLogout() {
+    try {
+      const response = await apiFetch("/auth/logout", { method: "POST" });
+      if (!response.ok) {
+        throw new Error("The session could not be cleared.");
+      }
+      setCurrentUser(null);
+      setAuthStatus("anonymous");
+      setConversations([]);
+      setDocuments([]);
+      setMessages([]);
+      setMessage("");
+      setConversationId(null);
+      setSelectedDocumentIds([]);
+      setChatTitle("New chat");
+      setChatError("");
+      setDocumentError("");
+      setHistoryError("");
+    } catch (error) {
+      setChatError(error.message || "Could not sign out. Please try again.");
     }
   }
 
@@ -201,7 +299,7 @@ function App() {
     setClearAllSuccess("");
 
     try {
-      const response = await fetch(`${API_URL}/conversations/${id}`);
+      const response = await apiFetch(`/conversations/${id}`);
 
       if (!response.ok) {
         throw new Error(`Backend returned HTTP ${response.status}`);
@@ -247,7 +345,7 @@ function App() {
     try {
       const body = new FormData();
       body.append("file", file);
-      const response = await fetch(`${API_URL}/documents`, {
+      const response = await apiFetch("/documents", {
         method: "POST",
         body,
       });
@@ -298,7 +396,7 @@ function App() {
   async function handleDeleteDocument(id) {
     setDocumentError("");
     try {
-      const response = await fetch(`${API_URL}/documents/${id}`, {
+      const response = await apiFetch(`/documents/${id}`, {
         method: "DELETE",
       });
       if (!response.ok) {
@@ -317,7 +415,7 @@ function App() {
 
   async function handleDeleteConversation(id) {
     try {
-      const response = await fetch(`${API_URL}/conversations/${id}`, {
+      const response = await apiFetch(`/conversations/${id}`, {
         method: "DELETE",
       });
 
@@ -349,7 +447,7 @@ function App() {
     setClearAllError("");
 
     try {
-      const response = await fetch(`${API_URL}/conversations`, {
+      const response = await apiFetch("/conversations", {
         method: "DELETE",
       });
 
@@ -395,7 +493,7 @@ function App() {
     ]);
 
     try {
-      const response = await fetch(`${API_URL}/chat/stream`, {
+      const response = await apiFetch("/chat/stream", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -545,6 +643,23 @@ function App() {
     },
   ];
 
+  if (authStatus === "checking") {
+    return (
+      <main className="auth-page">
+        <p role="status">Checking your session…</p>
+      </main>
+    );
+  }
+
+  if (authStatus !== "authenticated") {
+    return (
+      <AuthPage
+        initialError={authError}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
+  }
+
   return (
     <div className="workspace">
       {sidebarOpen && (
@@ -667,11 +782,20 @@ function App() {
             <Trash2 size={16} /> Clear conversations
           </button>
           <div className="workspace-profile">
-            <span className="profile-icon">N</span>
+            <span className="profile-icon">
+              {currentUser?.email?.charAt(0).toUpperCase() ?? "N"}
+            </span>
             <div>
-              <strong>Personal workspace</strong>
-              <small>Chat & document library</small>
+              <strong title={currentUser?.email}>{currentUser?.email}</strong>
+              <small>Personal workspace</small>
             </div>
+            <button
+              className="icon-button"
+              aria-label="Sign out"
+              onClick={handleLogout}
+            >
+              <LogOut size={16} />
+            </button>
           </div>
         </div>
       </aside>

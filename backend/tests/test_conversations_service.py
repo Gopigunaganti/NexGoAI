@@ -21,7 +21,7 @@ class ConversationServiceTests(unittest.IsolatedAsyncioTestCase):
                 new=AsyncMock(return_value=history),
             ) as load_history,
         ):
-            result = await list_conversations(db)
+            result = await list_conversations(db, "user-1")
 
         self.assertEqual(
             result,
@@ -31,4 +31,4 @@ class ConversationServiceTests(unittest.IsolatedAsyncioTestCase):
                 "messages": history,
             }],
         )
-        load_history.assert_awaited_once_with(db, "conversation-1")
+        load_history.assert_awaited_once_with(db, "user-1", "conversation-1")

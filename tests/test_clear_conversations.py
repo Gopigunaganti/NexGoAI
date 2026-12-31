@@ -1,11 +1,13 @@
 import os
 import unittest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
 os.environ.setdefault("GROQ_API_KEY", "test-key")
 
 from fastapi.testclient import TestClient
 
+from backend.api.v1.dependencies import get_current_user
 from backend.db.session import get_db
 from backend.main import app
 
@@ -26,7 +28,14 @@ class ClearConversationsTests(unittest.TestCase):
             yield self.db
 
         app.dependency_overrides[get_db] = override_get_db
-        self.client = TestClient(app)
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+            id="user-1",
+            is_active=True,
+        )
+        self.client = TestClient(
+            app,
+            headers={"Origin": "http://localhost:5173"},
+        )
 
     def tearDown(self):
         app.dependency_overrides.clear()

@@ -1,34 +1,64 @@
 import json
 import logging
+from typing import Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.api.v1.dependencies import get_current_user
 from backend.services.chat import (
     MODEL_NAME,
     generate_chat_reply,
     load_recent_history,
     stream_chat_reply,
 )
+from backend.services.conversations import conversation_exists
 from backend.db.session import get_db
+from backend.models import User
 from backend.schemas import ChatRequest, ChatResponse
 
 router = APIRouter(prefix="/api/v1")
 logger = logging.getLogger(__name__)
 
 
+async def _resolve_conversation_id(
+    db: AsyncSession,
+    user_id: str,
+    requested_id: Optional[str],
+) -> str:
+    if not requested_id:
+        return str(uuid4())
+    try:
+        exists = await conversation_exists(db, user_id, requested_id)
+    except Exception:
+        logger.exception("Failed to verify conversation ownership")
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to load conversation history.",
+        ) from None
+    if not exists:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    return requested_id
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     request: ChatRequest,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
-    conversation_id = request.conversation_id or str(uuid4())
+    conversation_id = await _resolve_conversation_id(
+        db,
+        user.id,
+        request.conversation_id,
+    )
 
     try:
         answer = await generate_chat_reply(
             db,
+            user.id,
             conversation_id,
             request.message,
             request.document_ids,
@@ -50,11 +80,16 @@ async def chat(
 async def chat_stream(
     request: ChatRequest,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
-    conversation_id = request.conversation_id or str(uuid4())
+    conversation_id = await _resolve_conversation_id(
+        db,
+        user.id,
+        request.conversation_id,
+    )
 
     try:
-        history = await load_recent_history(db, conversation_id)
+        history = await load_recent_history(db, user.id, conversation_id)
     except Exception:
         logger.exception("Failed to load conversation history")
         raise HTTPException(
@@ -71,6 +106,7 @@ async def chat_stream(
         try:
             async for chunk in stream_chat_reply(
                 db,
+                user.id,
                 conversation_id,
                 request.message,
                 history,

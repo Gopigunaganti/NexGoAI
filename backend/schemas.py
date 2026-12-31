@@ -1,6 +1,6 @@
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, EmailStr, Field, validator
 
 
 class ChatRequest(BaseModel):
@@ -22,6 +22,25 @@ class ChatResponse(BaseModel):
     conversation_id: str
     message: str
     model: str
+
+
+class RegistrationRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=12, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserResponse(BaseModel):
+    id: str
+    email: EmailStr
+
+
+class AuthResponse(BaseModel):
+    user: UserResponse
 
 
 class AgentGoalRequest(BaseModel):

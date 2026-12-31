@@ -14,6 +14,8 @@ DEFAULT_RAG_TOP_K = 5
 MAX_RAG_TOP_K = 20
 DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_CORS_ORIGINS = ("http://localhost:5173",)
+DEFAULT_JWT_ACCESS_TOKEN_MINUTES = 15
+MAX_JWT_ACCESS_TOKEN_MINUTES = 1440
 VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 
 
@@ -25,10 +27,13 @@ class ConfigurationError(ValueError):
 class Settings:
     database_url: SecretStr
     groq_api_key: SecretStr
+    jwt_secret_key: SecretStr
+    auth_cookie_secure: bool
     groq_model: str = DEFAULT_GROQ_MODEL
     rag_top_k: int = DEFAULT_RAG_TOP_K
     log_level: str = DEFAULT_LOG_LEVEL
     cors_origins: Tuple[str, ...] = DEFAULT_CORS_ORIGINS
+    jwt_access_token_minutes: int = DEFAULT_JWT_ACCESS_TOKEN_MINUTES
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str]) -> "Settings":
@@ -49,6 +54,41 @@ class Settings:
         groq_api_key = environ.get("GROQ_API_KEY", "").strip()
         if not groq_api_key:
             raise ConfigurationError("GROQ_API_KEY is required.")
+
+        jwt_secret_key = environ.get("JWT_SECRET_KEY", "").strip()
+        if not jwt_secret_key:
+            raise ConfigurationError("JWT_SECRET_KEY is required.")
+        if len(jwt_secret_key.encode("utf-8")) < 32:
+            raise ConfigurationError(
+                "JWT_SECRET_KEY must contain at least 32 bytes."
+            )
+
+        access_token_minutes_value = environ.get(
+            "JWT_ACCESS_TOKEN_MINUTES",
+            str(DEFAULT_JWT_ACCESS_TOKEN_MINUTES),
+        )
+        try:
+            access_token_minutes = int(access_token_minutes_value)
+        except ValueError:
+            raise ConfigurationError(
+                "JWT_ACCESS_TOKEN_MINUTES must be an integer from 1 to "
+                f"{MAX_JWT_ACCESS_TOKEN_MINUTES}."
+            ) from None
+        if not 1 <= access_token_minutes <= MAX_JWT_ACCESS_TOKEN_MINUTES:
+            raise ConfigurationError(
+                "JWT_ACCESS_TOKEN_MINUTES must be an integer from 1 to "
+                f"{MAX_JWT_ACCESS_TOKEN_MINUTES}."
+            )
+
+        auth_cookie_secure_setting = environ.get("AUTH_COOKIE_SECURE")
+        if auth_cookie_secure_setting is None:
+            raise ConfigurationError("AUTH_COOKIE_SECURE is required.")
+        auth_cookie_secure_value = auth_cookie_secure_setting.strip().lower()
+        if auth_cookie_secure_value not in {"true", "false"}:
+            raise ConfigurationError(
+                "AUTH_COOKIE_SECURE must be either true or false."
+            )
+        auth_cookie_secure = auth_cookie_secure_value == "true"
 
         groq_model = environ.get("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip()
         if not groq_model:
@@ -90,14 +130,23 @@ class Settings:
                 raise ConfigurationError(
                     "CORS_ORIGINS must contain comma-separated HTTP(S) origins."
                 )
+        if not auth_cookie_secure and any(
+            urlsplit(origin).scheme == "https" for origin in cors_origins
+        ):
+            raise ConfigurationError(
+                "AUTH_COOKIE_SECURE must be true when CORS_ORIGINS includes HTTPS."
+            )
 
         return cls(
             database_url=SecretStr(database_url),
             groq_api_key=SecretStr(groq_api_key),
+            jwt_secret_key=SecretStr(jwt_secret_key),
             groq_model=groq_model,
             rag_top_k=rag_top_k,
             log_level=log_level,
             cors_origins=cors_origins,
+            jwt_access_token_minutes=access_token_minutes,
+            auth_cookie_secure=auth_cookie_secure,
         )
 
 

@@ -17,7 +17,12 @@ class ChatServiceTests(unittest.IsolatedAsyncioTestCase):
                 new=AsyncMock(),
             ) as search_relevant_chunks,
         ):
-            chunks = await _document_context(object(), "question", [])
+            chunks = await _document_context(
+                object(),
+                "user-1",
+                "question",
+                [],
+            )
 
         self.assertEqual(chunks, ("", ""))
         embed_query.assert_not_called()
@@ -43,7 +48,12 @@ class ChatServiceTests(unittest.IsolatedAsyncioTestCase):
                 new=AsyncMock(),
             ) as save_exchange,
         ):
-            answer = await generate_chat_reply(db, "conversation-1", "question")
+            answer = await generate_chat_reply(
+                db,
+                "user-1",
+                "conversation-1",
+                "question",
+            )
 
         self.assertEqual(answer, "answer")
         self.assertEqual(
@@ -52,6 +62,7 @@ class ChatServiceTests(unittest.IsolatedAsyncioTestCase):
         )
         save_exchange.assert_awaited_once_with(
             db,
+            "user-1",
             "conversation-1",
             "question",
             "answer",
@@ -73,6 +84,7 @@ class ChatServiceTests(unittest.IsolatedAsyncioTestCase):
             chunks = [
                 chunk async for chunk in stream_chat_reply(
                     db,
+                    "user-1",
                     "conversation-2",
                     "question",
                     [],
@@ -82,6 +94,7 @@ class ChatServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(chunks, ["first", " second"])
         save_exchange.assert_awaited_once_with(
             db,
+            "user-1",
             "conversation-2",
             "question",
             "first second",
