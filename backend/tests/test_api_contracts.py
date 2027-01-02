@@ -351,9 +351,34 @@ class APIContractTests(unittest.TestCase):
     def test_protected_routes_require_authentication(self):
         app.dependency_overrides.pop(get_current_user, None)
 
-        response = self.client.get("/api/v1/conversations")
-
-        self.assertEqual(response.status_code, 401)
+        protected_requests = [
+            ("GET", "/api/v1/conversations", None),
+            ("GET", "/api/v1/conversations/conversation-1", None),
+            ("DELETE", "/api/v1/conversations", None),
+            ("DELETE", "/api/v1/conversations/conversation-1", None),
+            ("GET", "/api/v1/documents", None),
+            ("GET", "/api/v1/auth/me", None),
+            (
+                "POST",
+                "/api/v1/documents",
+                {
+                    "files": {
+                        "file": (
+                            "guide.pdf",
+                            b"%PDF-1.7 placeholder",
+                            "application/pdf",
+                        )
+                    }
+                },
+            ),
+            ("DELETE", "/api/v1/documents/document-1", None),
+            ("POST", "/api/v1/chat", {"json": {"message": "hello"}}),
+            ("POST", "/api/v1/chat/stream", {"json": {"message": "hello"}}),
+        ]
+        for method, path, kwargs in protected_requests:
+            with self.subTest(method=method, path=path):
+                response = self.client.request(method, path, **(kwargs or {}))
+                self.assertEqual(response.status_code, 401)
 
     def test_mutating_api_routes_reject_untrusted_origins(self):
         response = self.client.delete(
