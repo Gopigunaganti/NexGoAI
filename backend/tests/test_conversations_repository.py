@@ -64,6 +64,34 @@ class ConversationsRepositoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("conversations.user_id =", str(compiled))
         self.assertIn("user-1", compiled.params.values())
 
+    async def test_history_query_joins_and_scopes_parent_conversation(self):
+        db = Mock(execute=AsyncMock(return_value=FakeResult([])))
+
+        history = await conversations.load_history(
+            db,
+            "user-1",
+            "conversation-1",
+        )
+
+        self.assertEqual(history, [])
+        statement = db.execute.await_args.args[0]
+        compiled = statement.compile(dialect=postgresql.dialect())
+        sql = str(compiled)
+        self.assertIn("JOIN conversations", sql)
+        self.assertIn("conversations.user_id =", sql)
+        self.assertIn("user-1", compiled.params.values())
+
+    async def test_list_query_is_scoped_to_requested_user(self):
+        db = Mock(execute=AsyncMock(return_value=FakeResult([])))
+
+        items = await conversations.list_conversations(db, "user-2")
+
+        self.assertEqual(items, [])
+        statement = db.execute.await_args.args[0]
+        compiled = statement.compile(dialect=postgresql.dialect())
+        self.assertIn("conversations.user_id =", str(compiled))
+        self.assertIn("user-2", compiled.params.values())
+
     async def test_save_exchange_creates_conversation_and_commits_messages(self):
         session = FakeSession()
         await conversations.save_exchange(

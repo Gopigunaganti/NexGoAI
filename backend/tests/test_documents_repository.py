@@ -24,6 +24,19 @@ class DocumentsRepositoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("documents.user_id =", str(compiled))
         self.assertIn("user-1", compiled.params.values())
 
+    async def test_list_query_is_scoped_to_requested_user(self):
+        result = Mock()
+        result.all.return_value = []
+        db = Mock(execute=AsyncMock(return_value=result))
+
+        items = await documents.list_documents(db, "user-2")
+
+        self.assertEqual(items, [])
+        statement = db.execute.await_args.args[0]
+        compiled = statement.compile(dialect=postgresql.dialect())
+        self.assertIn("documents.user_id =", str(compiled))
+        self.assertIn("user-2", compiled.params.values())
+
     async def test_empty_document_scope_skips_database_query(self):
         db = Mock(execute=AsyncMock())
 
@@ -60,6 +73,28 @@ class DocumentsRepositoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("document_chunks.embedding <=>", sql)
         self.assertIn("LIMIT", sql)
         self.assertIn(4, compiled.params.values())
+
+    async def test_rag_query_requires_both_selected_ids_and_user_ownership(self):
+        result = Mock()
+        result.scalars.return_value.all.return_value = []
+        db = Mock(execute=AsyncMock(return_value=result))
+        selected_ids = ["owned-document", "other-users-document"]
+
+        await documents.search_relevant_chunks(
+            db,
+            "user-1",
+            selected_ids,
+            [0.0] * 768,
+            5,
+        )
+
+        compiled = db.execute.await_args.args[0].compile(
+            dialect=postgresql.dialect(),
+        )
+        self.assertIn("documents.user_id =", str(compiled))
+        self.assertIn("documents.id IN", str(compiled))
+        self.assertIn("user-1", compiled.params.values())
+        self.assertIn(selected_ids, compiled.params.values())
 
 
 if __name__ == "__main__":
